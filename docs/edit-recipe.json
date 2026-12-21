@@ -1,0 +1,155 @@
+{
+  "format": {"basis": "judged", "value": "Ordered edit decisions in seconds. Fractions use the visible frame, origin top left. Ranges are inclusive. Resolve an anchor once before applying offsets. Positive offsets are later. Clamp to available footage."},
+  "assets": {
+    "allow": {"basis": "judged", "value": ["original", "freely licensed for intended use"]},
+    "require": {"basis": "judged", "value": "Use new cleared footage. Verify license and attribution for every music cue, sound, font, graphic and sticker. Exclude all reference media, samples, likeness cutouts, handles and watermarks."}
+  },
+  "anchors": {
+    "first_frame": {"basis": "judged", "value": "First legible gesture or start of question"},
+    "turn": {"basis": "judged", "value": "First frame or word that changes the expected answer"},
+    "punch": {"basis": "judged", "value": "Start of the decisive reply or landing"},
+    "line_end": {"basis": "judged", "value": "End of the last essential word or action"},
+    "reaction": {"basis": "judged", "value": "First readable reaction at or after line_end. Prefer a frame showing both consequence and witness."}
+  },
+  "reference": {
+    "voice_minus_backing_median_db": {"basis": "measured", "value": 10.9},
+    "voice_minus_backing_range_db": {"basis": "measured", "value": [8.3, 15.5]},
+    "gap_method": {"basis": "measured", "value": "Median of seven per-clip median mono RMS gaps in the top 40 percent of half-second vocal windows. Backing includes effects."},
+    "full_mix_quiet_threshold_dbfs": {"basis": "measured", "value": -45},
+    "minimum_quiet_s": {"basis": "measured", "value": 0.1},
+    "full_mix_quiet_s_birthday": {"basis": "measured", "value": 0.14},
+    "backing_only_quiet_s_arm_wrestling": {"basis": "measured", "value": 0.12},
+    "bright_cap_core_fraction_h": {"basis": "measured", "value": [0.0281, 0.0374]},
+    "red_wash_s_jamal": {"basis": "measured", "value": [18.68, 19.1]},
+    "closing_backing_attack_s_by_id": {
+      "47GH-XFt_iY": {"basis": "measured", "value": 20.96},
+      "XHZxCMQvRIY": {"basis": "measured", "value": 21.27},
+      "TRG58mooOps": {"basis": "measured", "value": 28.46},
+      "o1r42w3ktA": {"basis": "measured", "value": 14.3},
+      "sPS9QD1BcEM": {"basis": "measured", "value": 22.39},
+      "8Roi-iXcSug": {"basis": "measured", "value": 35.07},
+      "4bdcCE0vJq8": {"basis": "measured", "value": 35.76}
+    }
+  },
+  "story": {
+    "order": {"basis": "judged", "value": ["question", "minimum context", "turn", "punch", "reaction"]},
+    "target_length_s": {"basis": "judged", "value": [16, 26]},
+    "hook_by_s": {"basis": "judged", "value": 0.4},
+    "retain": {"basis": "judged", "value": "Keep the first proof of a rule, remove redundant instructions, preserve the reply and eye turn even if the target length is exceeded."}
+  },
+  "captions": {
+    "font": {"basis": "judged", "value": "Heavy geometric sans, uppercase, centred. Use italic for action labels."},
+    "weight": {"basis": "judged", "value": [800, 900]},
+    "centre_x": {"basis": "judged", "value": 0.5},
+    "centre_y": {"basis": "judged", "value": [0.48, 0.53]},
+    "alternate_y_if_face_or_prop_blocked": {"basis": "judged", "value": [0.65, 0.78]},
+    "width_max_fraction_w": {"basis": "judged", "value": 0.9},
+    "cap_height_fraction_h": {"basis": "judged", "value": [0.032, 0.042]},
+    "line_pitch_cap_heights": {"basis": "judged", "value": 1.27},
+    "words_per_group": {"basis": "judged", "value": [1, 4]},
+    "lines_max": {"basis": "judged", "value": 2},
+    "max_words_two_lines": {"basis": "judged", "value": 8},
+    "dark_stroke_cap_heights": {"basis": "judged", "value": [0.06, 0.12]},
+    "black_shadow_blur_cap_heights": {"basis": "judged", "value": 0.52},
+    "accent_glow_blur_cap_heights": {"basis": "judged", "value": [0.22, 0.42]},
+    "glow_opacity": {"basis": "judged", "value": 0.53},
+    "palette": {
+      "connective": {"basis": "judged", "value": "#FFFFFF"},
+      "question_or_prize": {"basis": "judged", "value": "#FFEA47"},
+      "success_or_action": {"basis": "judged", "value": "#51FF43"},
+      "refusal_or_failure": {"basis": "judged", "value": "#FF4141"},
+      "instruction_or_object": {"basis": "judged", "value": "#41F6EC"},
+      "affection_or_aside": {"basis": "judged", "value": "#FF65CA"}
+    },
+    "timing": {
+      "word_anchor": {"basis": "judged", "value": "Corrected word onset. Reserve the full group width. Fade in from blurred to sharp, retain previous words until the phrase boundary, then clear as a unit."},
+      "word_in_s": {"basis": "judged", "value": [0.07, 0.15]},
+      "group_out_s": {"basis": "judged", "value": [0.05, 0.12]},
+      "label_template": {"basis": "judged", "value": "*{ACTION}*"},
+      "label_seconds_per_character": {"basis": "judged", "value": [0.035, 0.065]},
+      "label_hold_after_typing_s": {"basis": "judged", "value": [0.35, 0.8]},
+      "fast_exchange": {"basis": "judged", "value": "Hard-replace single words or short clauses in white with black stroke, no bloom. Change colour only for a speaker switch or interruption."}
+    }
+  },
+  "picture": {
+    "zoom_unit": {"basis": "judged", "value": "Ratio to a fitted crop that already fills the frame. Track the eye line or contact point. Reframe from source on each cut."},
+    "dialogue_push_scale": {"basis": "judged", "value": [1.08, 1.24]},
+    "dialogue_push_s": {"basis": "judged", "value": [0.35, 0.85]},
+    "reaction_punch_scale": {"basis": "judged", "value": [1.25, 1.55]},
+    "reaction_punch_s": {"basis": "judged", "value": [0.09, 0.22]},
+    "flash": {
+      "trigger": {"basis": "judged", "value": "Optional single wash at turn. Match semantic text colour, skip flicker and rapid repeats. Disable for reduced motion."},
+      "onset_offset_s": {"basis": "judged", "value": [0, 0.04]},
+      "peak_opacity": {"basis": "judged", "value": [0.32, 0.62]},
+      "attack_s": {"basis": "judged", "value": [0.03, 0.07]},
+      "decay_s": {"basis": "judged", "value": [0.22, 0.38]},
+      "minimum_spacing_s": {"basis": "judged", "value": 1.5}
+    },
+    "shake": {
+      "enabled_default": {"basis": "judged", "value": false},
+      "peak_translation_fraction_h": {"basis": "judged", "value": [0.004, 0.012]},
+      "decay_s": {"basis": "judged", "value": [0.09, 0.16]}
+    }
+  },
+  "music_moods": [
+    {
+      "story": {"basis": "judged", "value": "Misunderstanding, correction or comeback"},
+      "mood": {"basis": "judged", "value": "Playful suspense. Short pitched loop, leave gaps for replies, add low pulses on the reaction."},
+      "bpm": {"basis": "judged", "value": [86, 106]}
+    },
+    {
+      "story": {"basis": "judged", "value": "Challenge, countdown or failed attempt"},
+      "mood": {"basis": "judged", "value": "Competitive drive. Repeating bass contour, thin out for rules, mark the decisive count and restore the full rhythm."},
+      "bpm": {"basis": "judged", "value": [84, 100]}
+    },
+    {
+      "story": {"basis": "judged", "value": "Family, reconciliation or reassurance"},
+      "mood": {"basis": "judged", "value": "Tender relief. Sustained harmony, sparse low notes, brief breath and gentle harmonic return on contact."},
+      "bpm": {"basis": "judged", "value": [72, 84]}
+    }
+  ],
+  "mix": {
+    "bed_start_offset_from_first_frame_s": {"basis": "judged", "value": 0},
+    "rms_window_s": {"basis": "judged", "value": 0.5},
+    "music_relative_to_active_voice_db": {"basis": "judged", "value": [-16, -10]},
+    "duck_attack_s": {"basis": "judged", "value": [0.03, 0.08]},
+    "duck_release_s": {"basis": "judged", "value": [0.16, 0.32]},
+    "pre_punch_silence_default_s": {"basis": "judged", "value": 0},
+    "optional_pre_punch_music_silence_s": {"basis": "judged", "value": [0.1, 0.2]},
+    "silence_rule": {"basis": "judged", "value": "End optional music mute at punch only if there is a natural pause. Preserve speech and room tone. For an embrace move the pause to just before contact. Do not stack both."},
+    "effects": {
+      "trigger": {"basis": "judged", "value": "Use a newly synthesized short ring for confirmation, a rounded low transient for reversal or a brief filtered sweep for a reset. Skip if an existing beat already marks the event."},
+      "sync_tolerance_s": {"basis": "judged", "value": 0.05},
+      "ring_hz": {"basis": "judged", "value": [900, 2400]},
+      "ring_decay_s": {"basis": "judged", "value": [0.18, 0.48]},
+      "impact_hz": {"basis": "judged", "value": [52, 82]},
+      "impact_decay_s": {"basis": "judged", "value": [0.35, 0.85]},
+      "effect_relative_to_voice_db": {"basis": "judged", "value": [-14, -8]}
+    },
+    "drop_anchor": {"basis": "judged", "value": "reaction"},
+    "drop_offset_s": {"basis": "judged", "value": [-0.15, 0.05]},
+    "drop_floor_anchor": {"basis": "judged", "value": "line_end"},
+    "music_lift_after_dialogue_db": {"basis": "judged", "value": [5, 10]},
+    "gentle_lift_db": {"basis": "judged", "value": [3, 6]},
+    "true_peak_ceiling_dbtp": {"basis": "judged", "value": -1}
+  },
+  "ending": {
+    "mode": {"basis": "judged", "value": "Choose hold for an instantly legible pose, live for a changing expression or rapid exchange. Start at reaction."},
+    "hold": {
+      "sequence": {"basis": "judged", "value": "Smear into the selected frame. Hold the subject, keep the new graphic moving, then fade picture and text together. All phases are sequential."},
+      "vertical_blur_s": {"basis": "judged", "value": [0.1, 0.22]},
+      "readable_still_s": {"basis": "judged", "value": [1.05, 1.75]},
+      "picture_fade_s": {"basis": "judged", "value": [0.55, 0.95]},
+      "edge_darkening_fraction": {"basis": "judged", "value": [0.12, 0.28]},
+      "sticker_count_max": {"basis": "judged", "value": 1},
+      "sticker_width_fraction_w": {"basis": "judged", "value": [0.12, 0.2]},
+      "sticker_settle_s": {"basis": "judged", "value": [0.12, 0.26]},
+      "tag_words": {"basis": "judged", "value": [0, 4]}
+    },
+    "live": {
+      "reaction_tail_s": {"basis": "judged", "value": [0.45, 1.5]},
+      "exit": {"basis": "judged", "value": "Continue existing pulse, omit drop and flash, cut on last glance or completed gesture."}
+    },
+    "audio_end_ramp_s": {"basis": "judged", "value": [0.02, 0.08]}
+  }
+}
