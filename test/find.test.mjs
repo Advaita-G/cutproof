@@ -36,6 +36,7 @@ describe('findMoments', () => {
       ],
     };
     const result = findMoments(input);
+    assert.deepEqual(findMoments({ ...input, transcript: { segments: input.transcript } }), result, 'the saved {segments} shape reads the same');
     assert.equal(result.candidates.length, 1);
     const [moment] = result.candidates;
     assert.equal(moment.sourceId, 'stream-a');

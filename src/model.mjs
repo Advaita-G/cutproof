@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { digest, readJson, writeJsonAtomic } from './journal.mjs';
 
@@ -64,12 +66,44 @@ export class ModelBudget {
   }
 }
 
-/** Run `claude` in print mode with JSON output; the prompt goes in on stdin. */
-export function runClaude({ prompt, timeoutMs, model = null, command = 'claude', signal }) {
-  const args = ['-p', '--output-format', 'json', '--tools', '', '--setting-sources', '', '--no-session-persistence'];
+/**
+ * The image files a request may show the model. Each must be a real absolute path without
+ * characters that mean something in a permission rule, so a rule names exactly one file.
+ */
+function imagePaths(images = []) {
+  const isUsable = (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.(?:jpe?g|png)$/i.test(file) || /[()[\]{}*?!,\\\r\n]/.test(file)) return false;
+    try {
+      return realpathSync(file) === file && statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (!Array.isArray(images) || !images.every(isUsable)) throw new ModelCallError('failed', `not usable image files: ${JSON.stringify(images)}`);
+  return images;
+}
+
+/**
+ * Run `claude` in print mode with JSON output; the prompt goes in on stdin. Without images
+ * it has no tools. With images it has only Read, allowed for exactly those files, and it
+ * starts in an empty folder because Read needs no permission inside the working folder.
+ */
+export async function runClaude({ images = [], ...options }) {
+  if (images.length === 0) return spawnClaude({ ...options, tools: ['--tools', ''] });
+  const cwd = mkdtempSync(path.join(tmpdir(), 'cutproof-view-'));
+  const rules = images.map((file) => `Read(/${file})`); // a rule for an absolute path starts with "//"
+  try {
+    return await spawnClaude({ ...options, cwd, tools: ['--tools', 'Read', '--allowedTools', ...rules, '--strict-mcp-config'] });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+function spawnClaude({ prompt, timeoutMs, model = null, command = 'claude', signal, tools, cwd }) {
+  const args = ['-p', '--output-format', 'json', ...tools, '--setting-sources', '', '--no-session-persistence'];
   if (model) args.push('--model', model);
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], shell: false, env: childEnv() });
+    const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: false, env: childEnv() });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -178,7 +212,9 @@ export function createClaudeCliProvider({
       } catch {
         briefValue = null;
       }
-      const prompt = `${system}\n\n## Input\n${brief}\n\nAnswer with exactly one JSON object and nothing else: no prose, no code fence.`;
+      const images = imagePaths(briefValue?.images);
+      const look = images.length > 0 ? `\n\n## Images\nOpen each of these files with Read before you answer:\n${images.join('\n')}` : '';
+      const prompt = `${system}${look}\n\n## Input\n${brief}\n\nAnswer with exactly one JSON object and nothing else: no prose, no code fence.`;
       const base = { agentId, caseId: request.metadata?.caseId ?? null, unit: request.metadata?.unit ?? null, inputDigest: digest(briefValue ?? brief) };
 
       // A finished answer whose checkpoint was lost to a crash is reused, not paid for twice.
@@ -197,7 +233,7 @@ export function createClaudeCliProvider({
         }
         const started = Date.now();
         try {
-          const reply = await execute({ prompt, timeoutMs, model, signal: request.signal });
+          const reply = await execute({ prompt, images, timeoutMs, model, signal: request.signal });
           const value = parseJson(readReply(reply, timeoutMs));
           const problems = validate(value, briefValue);
           if (problems.length > 0) throw new ModelCallError('invalid_output', problems.join('; '));

@@ -42,7 +42,7 @@ export function makeFakes({
         log('find', recording.id, 'finish');
         return {
           duration: 120,
-          transcript: [{ start: 50, end: 54, text: 'I bet I can land this.' }],
+          transcript: noHighlight.includes(recording.id) ? [] : { segments: [{ start: 50, end: 54, text: 'I bet I can land this.' }] },
           candidates: noHighlight.includes(recording.id) ? [] : [
             { id: `${recording.id}-60000`, sourceId: recording.id, start: 48, event: 60, end: 66, score: 3, cues: [{ kind: 'loudness', time: 60, value: 3 }] },
           ],
@@ -50,18 +50,24 @@ export function makeFakes({
           reason: noHighlight.includes(recording.id) ? 'no window stands out' : '1 candidate(s) found',
         };
       },
-      render: async (plan, _mediaRoot, workDir) => {
+      render: async (plan, { workDir }) => {
+        const id = path.basename(plan.shots[0].source, '.mp4');
         const detail = plan.shots[0].start;
-        log('render', plan.sourceId, 'start', detail);
-        if (hang && hang.id === plan.sourceId && !existsSync(hang.marker)) {
+        log('render', id, 'start', detail);
+        if (hang && hang.id === id && !existsSync(hang.marker)) {
           writeFileSync(hang.marker, 'rendering');
-          await new Promise(() => {}); // the test kills this process with SIGKILL here
+          await new Promise(() => { setInterval(() => {}, 1000); }); // the timer keeps the process alive until the test kills it with SIGKILL
         }
         mkdirSync(workDir, { recursive: true });
         writeFileSync(path.join(workDir, 'clip.mp4'), clipText(plan.id));
         writeFileSync(path.join(workDir, 'plan.json'), JSON.stringify(plan));
-        log('render', plan.sourceId, 'finish', detail);
+        log('render', id, 'finish', detail);
         return { outputPath: 'clip.mp4', planPath: 'plan.json', reviewStatus: 'pending' };
+      },
+      inspect: async (file) => {
+        const sheet = path.join(path.dirname(file), 'contact-sheet.jpg');
+        writeFileSync(sheet, 'not a real image');
+        return { sheet, facts: { duration: 19, loudnessLufs: -14, silentSpans: [], blackSpans: [], firstWordAt: 2, lastWordEnd: 6 } };
       },
       approvals: async () => (typeof approvals === 'function' ? approvals() : approvals),
       publish: async (clip) => {

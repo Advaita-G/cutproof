@@ -18,6 +18,8 @@ const CROPS = ['center', 'left', 'right', 'fit'];
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+const STORY_TYPES = ['comeback', 'challenge', 'tender', 'strange'];
+const TONES = ['win', 'fail', 'question', 'aside'];
 const LIMITS = { shots: 12, shotSeconds: 60, totalSeconds: 120, words: 240, labels: 24, wordChars: 80, labelChars: 40, creditChars: 80 };
 
 export class PlanError extends Error {
@@ -90,10 +92,46 @@ function checkList(list, name, max) {
   return list;
 }
 
+/**
+ * Check the optional style and keep it with the plan. The renderer does not draw it yet:
+ * emphasis colours, the flash and music have no effect on the video.
+ */
+function checkStyle(style, shots) {
+  if (style === undefined || style === null) return null;
+  if (!isObject(style)) fail('style must be an object');
+  exactKeys(style, ['storyType', 'emphasis', 'flashAt', 'music'], 'style');
+  if (!STORY_TYPES.includes(style.storyType)) fail(`style.storyType must be one of ${STORY_TYPES.join(', ')}`);
+  const inShots = (index) => Number.isInteger(index) && index >= 0 && index < shots.length;
+  const emphasis = checkList(style.emphasis, 'style.emphasis', LIMITS.words).map((item, i) => {
+    const where = `style.emphasis[${i}]`;
+    if (!isObject(item)) fail(`${where} must be an object`);
+    exactKeys(item, ['shot', 'word', 'tone'], where);
+    if (!inShots(item.shot)) fail(`${where}.shot must index a shot`);
+    if (!TONES.includes(item.tone)) fail(`${where}.tone must be one of ${TONES.join(', ')}`);
+    return { shot: item.shot, word: checkText(item.word, `${where}.word`, LIMITS.wordChars), tone: item.tone };
+  });
+  const flashAt = style.flashAt ?? null;
+  if (flashAt !== null) {
+    if (!isObject(flashAt)) fail('style.flashAt must be an object');
+    exactKeys(flashAt, ['shot', 'time'], 'style.flashAt');
+    if (!inShots(flashAt.shot)) fail('style.flashAt.shot must index a shot');
+    const { start, end } = shots[flashAt.shot];
+    if (!isNumber(flashAt.time) || flashAt.time < start || flashAt.time > end) fail('style.flashAt.time lies outside its shot');
+  }
+  const music = style.music ?? null;
+  if (music !== null) {
+    if (!isObject(music)) fail('style.music must be an object');
+    exactKeys(music, ['file', 'creditLine'], 'style.music');
+    checkSource(music.file, 'style.music.file');
+    checkText(music.creditLine, 'style.music.creditLine', LIMITS.creditChars);
+  }
+  return { storyType: style.storyType, emphasis, flashAt, music };
+}
+
 /** Strictly validate a render plan and return a normalised copy. */
 export function validatePlan(plan) {
   if (!isObject(plan)) fail('plan must be an object');
-  exactKeys(plan, ['id', 'credit', 'shots', 'words', 'labels', 'endFreezeSeconds'], 'plan');
+  exactKeys(plan, ['id', 'credit', 'shots', 'words', 'labels', 'endFreezeSeconds', 'style'], 'plan');
   if (typeof plan.id !== 'string' || !ID.test(plan.id)) fail('id must use letters, digits, ".", "_" or "-" (max 64)');
   const credit = checkText(plan.credit, 'credit', LIMITS.creditChars);
 
@@ -112,7 +150,8 @@ export function validatePlan(plan) {
   }
   const total = shots.reduce((sum, shot) => sum + shot.end - shot.start, 0) + endFreezeSeconds;
   if (total > LIMITS.totalSeconds) fail(`the highlight is longer than ${LIMITS.totalSeconds} s`);
-  return { id: plan.id, credit, shots, words, labels, endFreezeSeconds };
+  const style = checkStyle(plan.style, shots);
+  return { id: plan.id, credit, shots, words, labels, endFreezeSeconds, ...(style ? { style } : {}) };
 }
 
 /** Whole-frame schedule: every shot lasts a whole number of frames, so audio and video stay in step. */

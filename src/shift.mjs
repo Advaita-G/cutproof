@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import {
   AgentWorkflowRunner, OmegaRuntime, ProviderRegistry, ToolRegistry, agentStep, defineWorkflow, inputStep, outputStep, toolStep,
 } from '@future-agi/omega-core';
-import { agentSpecs, validators } from './agents.mjs';
+import { STORY_TYPES, agentSpecs, validators } from './agents.mjs';
 import { findMoments } from './find.mjs';
 import { Journal, acquireLock, readJournal, readJson } from './journal.mjs';
 import { loadManifest } from './manifest.mjs';
@@ -16,12 +16,15 @@ import { DEFAULT_POLICY } from './policy.mjs';
 import { writeReport } from './report.mjs';
 import { collectMistakes, createStageTools, sha256File } from './stages.mjs';
 import { RunStore } from './store.mjs';
+import { normalizeTranscript } from './transcript.mjs';
+import { inspectClip } from './watch.mjs';
 
 // One night, no one present:
 //   node src/shift.mjs --config shift.json --run runs/<id> [--resume]
 
 const SCOUT = [['tool', 'scout_prep'], ['agent', 'scout'], ['tool', 'scout_apply']];
 const ANALYST = [['tool', 'analyst_prep'], ['agent', 'analyst'], ['tool', 'analyst_apply']];
+const CLIPPER = [['tool', 'clipper_prep'], ['agent', 'clipper'], ['tool', 'clipper_apply']];
 const FIXER = [['tool', 'fixer_prep'], ['agent', 'fixer'], ['tool', 'fixer_apply']];
 const CHECKER = [['tool', 'checker_prep'], ['agent', 'checker'], ['tool', 'checker_apply']];
 const REPORT = [['tool', 'report_write']];
@@ -32,7 +35,9 @@ export function nextUnit(c) {
   const round = c.recutDone ? 2 : 1;
   switch (c.status) {
     case 'queued': return { name: `find:${c.id}`, steps: [['tool', 'find_moments']] };
-    case 'found': return { name: `clip:${c.id}`, steps: [['tool', 'clipper_prep'], ['agent', 'clipper'], ['tool', 'clipper_apply']] };
+    // One unit, so one model call and one checkpoint, per transcript part.
+    case 'found': return { name: `clip:${c.id}:${(c.partsDone ?? 0) + 1}`, steps: CLIPPER };
+    case 'choosing': return { name: `clip:${c.id}:final`, steps: CLIPPER };
     case 'planned': return { name: `render:${c.id}:1`, steps: [['tool', 'editor_render']] };
     case 'recut_requested': return { name: `render:${c.id}:2`, steps: [['tool', 'editor_render']] };
     case 'rendered': return { name: `review:${c.id}:${round}`, steps: REVIEW };
@@ -103,12 +108,13 @@ export function makeTirionRepair({ workspace, command = 'tirion', timeoutMs }) {
 
 /** Real adapters for the stage functions, built from the config. Tests replace any of them. */
 function defaultDeps(config) {
-  const transcribe = async (recording) => (config.transcripts ? readJson(path.join(config.transcripts, `${recording.id}.json`), []) : []);
+  const transcribe = async (recording) => normalizeTranscript(config.transcripts ? readJson(path.join(config.transcripts, `${recording.id}.json`), []) : []);
   return {
     loadQueue: () => loadManifest(config.manifest, config.mediaRoot),
     transcribe,
     find: makeFind(transcribe),
-    render: async (plan, mediaRoot, workDir) => (await import('./render.mjs')).renderHighlight(plan, mediaRoot, workDir),
+    render: async (plan, options) => (await import('./render.mjs')).renderHighlight(plan, options),
+    inspect: inspectClip,
     trends: async () => readList(config.trends),
     examples: async () => readList(config.examples),
     approvals: async () => readList(config.approvals),
@@ -122,12 +128,34 @@ function defaultDeps(config) {
   };
 }
 
+/** Check "music": story type to a list of {file, creditLine}, each file relative to the media root and inside it. */
+function readMusic(music, fail) {
+  if (music == null) return null;
+  if (typeof music !== 'object' || Array.isArray(music)) fail('"music" must be an object from story type to a list of {file, creditLine}');
+  const isText = (value) => typeof value === 'string' && value.trim() !== '';
+  return Object.fromEntries(Object.entries(music).map(([type, entries]) => {
+    if (!STORY_TYPES.includes(type)) fail(`"music" has an unknown story type "${type}"; use ${STORY_TYPES.join(', ')}`);
+    if (!Array.isArray(entries) || entries.length === 0) fail(`"music.${type}" must be a non-empty list`);
+    return [type, entries.map((entry, i) => {
+      const name = `music.${type}[${i}]`;
+      for (const field of ['file', 'creditLine']) if (!isText(entry?.[field])) fail(`"${name}.${field}" must be a non-empty string`);
+      const { file, creditLine } = entry;
+      if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(file)) fail(`"${name}.file" must be a local relative path, not a URL or drive path: "${file}"`);
+      if (/^[/\\]/.test(file)) fail(`"${name}.file" must be relative to the media root, not an absolute path: "${file}"`);
+      if (file.split(/[/\\]/).includes('..')) fail(`"${name}.file" must not contain "..": "${file}"`);
+      return { file, creditLine };
+    })];
+  }));
+}
+
 export function loadConfig(file) {
   const base = path.dirname(path.resolve(file));
   const raw = JSON.parse(readFileSync(file, 'utf8'));
   const fail = (message) => { throw new Error(`${file}: ${message}`); };
   if (typeof raw.manifest !== 'string') fail('"manifest" (the recordings JSONL) is required');
   if (!Number.isInteger(raw.maxModelCalls) || raw.maxModelCalls < 0) fail('"maxModelCalls" must be a non-negative integer');
+  const maxClips = raw.maxClipsPerRecording ?? 1;
+  if (!Number.isInteger(maxClips) || maxClips < 1 || maxClips > 10) fail('"maxClipsPerRecording" must be an integer from 1 to 10');
   if (raw.stopAt != null && Number.isNaN(Date.parse(raw.stopAt))) fail('"stopAt" must be an ISO time');
   if (raw.heldOut != null && !Array.isArray(raw.heldOut)) fail('"heldOut" must be a list of recording ids');
   const abs = (p) => (p == null ? null : path.resolve(base, p));
@@ -141,10 +169,12 @@ export function loadConfig(file) {
     gateFile: abs(raw.gateFile),
     evaluator: abs(raw.evaluator),
     repair: raw.repair ? { ...raw.repair, workspace: abs(raw.repair.workspace) } : null,
+    music: readMusic(raw.music, fail),
     heldOut: raw.heldOut ?? [],
     account: raw.account ?? null,
     visibility: raw.visibility ?? 'private',
     maxRecordings: raw.maxRecordings ?? null,
+    maxClipsPerRecording: maxClips,
     maxModelCalls: raw.maxModelCalls,
     modelTimeoutMs: raw.modelTimeoutMs ?? 180_000,
     model: raw.model ?? null,
@@ -276,18 +306,22 @@ export async function runShift({ config, runDir, resume = false, deps: injected 
     if ((await deps.examples()).length > 0 && selected.length > 0) await runUnit('analyst', ANALYST);
     else journal.record({ stage: 'analyst', decision: 'skipped: no measured examples supplied or nothing selected' });
 
-    // 3 to 6, one recording at a time, until the queue is empty or the stop time arrives
-    for (const id of selected) {
+    // 3 to 6, one clip at a time, until the queue is empty or the stop time arrives.
+    // Further clips of a recording are cases of their own and follow it directly.
+    const queued = [...selected];
+    while (queued.length > 0) {
       if (stopped()) {
         progress.endReason = 'stop time reached';
         break;
       }
+      const id = queued.shift();
       try {
         await processCase(id);
       } catch (error) {
         store.saveCase(id, { status: 'failed', reason: error.message });
         journal.record({ caseId: id, stage: 'shift', decision: `recording failed and skipped: ${error.message}` });
       }
+      queued.unshift(...(store.getCase(id).extraClips ?? []));
     }
 
     // 7 fixer, 8 checker

@@ -2,7 +2,8 @@ import { mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJsonAtomic } from './journal.mjs';
 
-const safe = (name) => name.replace(/[^A-Za-z0-9._-]/g, '_');
+// "~" marks a further clip of a recording ("a~2"). Recording ids cannot contain it, so names never collide.
+const safe = (name) => name.replace(/[^A-Za-z0-9._~-]/g, '_');
 
 /**
  * Durable state of one run directory. Every write is atomic, so a SIGKILL

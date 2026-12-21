@@ -1,4 +1,5 @@
 import { DEFAULT_POLICY, validatePolicy } from './policy.mjs';
+import { segmentsOf } from './transcript.mjs';
 
 // Detection constants. Tunable behaviour lives in policy.mjs.
 const Z_CUE = 2; // local spreads above normal before a window counts as a cue
@@ -154,8 +155,9 @@ function shape(detection, { duration, policy, sentences }) {
  * Find highlight candidates in one recording from precomputed signals.
  * Pure: the same input and policy always give the same output.
  */
-export function findMoments({ id, duration, windows, transcript = [] }, policy = DEFAULT_POLICY) {
+export function findMoments({ id, duration, windows, transcript: saved = [] }, policy = DEFAULT_POLICY) {
   const checked = validatePolicy(policy);
+  const transcript = segmentsOf(saved);
   checkInput({ id, duration, windows, transcript });
 
   const sentences = [...transcript].sort((a, b) => a.start - b.start);

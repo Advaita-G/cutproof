@@ -11,6 +11,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@fontsource/montserrat": "5.3.1",
     "@future-agi/omega-core": "1.9.0",
     "@napi-rs/canvas": "1.2.1"
   }

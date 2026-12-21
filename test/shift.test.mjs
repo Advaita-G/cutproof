@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LockHeldError, acquireLock, readJournal } from '../src/journal.mjs';
-import { runShift } from '../src/shift.mjs';
+import { loadConfig, runShift } from '../src/shift.mjs';
 import { sha256File } from '../src/stages.mjs';
 import { RunStore } from '../src/store.mjs';
 import { clipText, makeFakes, testConfig } from '../test-support/fakes.mjs';
-import { scriptedClaude } from '../test-support/scripted-claude.mjs';
+import { clipReply, scriptedClaude } from '../test-support/scripted-claude.mjs';
 
 const CHILD = fileURLToPath(new URL('../test-support/night-child.mjs', import.meta.url));
 const temp = () => mkdtempSync(path.join(tmpdir(), 'cutproof-shift-'));
@@ -97,7 +97,231 @@ describe('a full night with fakes', () => {
   it('reports a recording with no highlight instead of inventing one', async () => {
     const { runDir, claude } = await night({ fake: { ids: ['a', 'b'], noHighlight: ['b'] } });
     assert.equal(statuses(runDir).b, 'no_highlight');
-    assert.equal(claude.calls.filter((c) => c.agent === 'clipper').length, 1, 'no model call for a recording without candidates');
+    assert.equal(claude.calls.filter((c) => c.agent === 'clipper').length, 1, 'no model call for a recording without candidates or speech');
+  });
+
+  it('shows the reviewer the contact sheet and the measured facts, and nobody else gets an image', async () => {
+    const { claude, runDir } = await night({ fake: { ids: ['c'] } });
+    const review = claude.calls.find((c) => c.agent === 'reviewer');
+    assert.equal(review.images.length, 1);
+    assert.match(review.images[0], /contact-sheet\.jpg$/);
+    assert.equal(review.brief.facts.loudnessLufs, -14);
+    assert.match(review.brief.plan.transcript, /^50-54 I bet I can land this\.$/);
+    assert.ok(claude.calls.filter((c) => c.agent !== 'reviewer').every((c) => c.images.length === 0));
+    assert.match(readFileSync(path.join(runDir, 'report.md'), 'utf8'), /contact sheet: work/);
+  });
+
+  it('holds a clip the reviewer finds boring', async () => {
+    const claude = scriptedClaude({
+      reviewer: () => ({
+        verdict: 'hold', frames: 'a man sits still', captionsHideFaces: false, storySurvives: true, worthWatching: false, reason: 'nothing happens', timestamp: null, mistake: 'boring',
+      }),
+    });
+    const { runDir, fakes } = await night({ fake: { ids: ['a'], approvals: [approval('a')] }, claude });
+    assert.equal(statuses(runDir).a, 'held');
+    assert.equal(fakes.publishCalls.length, 0);
+  });
+});
+
+describe('clips from the words', () => {
+  const LINE = /^([\d.]+)-[\d.]+ (.*)$/;
+  /** 400 sentences, one every 5 s: too long for one transcript part. */
+  const longFind = () => {
+    const counter = { calls: 0 };
+    const find = async () => {
+      counter.calls += 1;
+      const segments = Array.from({ length: 400 }, (_, i) => ({
+        start: i * 5, end: i * 5 + 4, text: `Sentence number ${i} of the long story and then something else happened right after that in the game`,
+      }));
+      return { duration: 2000, transcript: { segments }, candidates: [], rejected: [], reason: 'no window stands out' };
+    };
+    return { counter, find };
+  };
+  const firstLineClip = (brief) => {
+    const [, start, quote] = LINE.exec(brief.transcript.split('\n')[0]);
+    const from = Number(start);
+    return clipReply(`Part ${brief.part}`, [{ start: from, event: from + 5, end: from + 20, quote }], { turn: from + 5 });
+  };
+  const clipper = (brief) => (brief.proposals ? { choose: ['2.1'], reason: 'the stronger turn' } : { clips: [firstLineClip(brief)], reason: 'one story' });
+
+  it('makes several clips from one recording as separate cases, without finding again', async () => {
+    const counter = { calls: 0 };
+    const find = async () => {
+      counter.calls += 1;
+      return {
+        duration: 120,
+        transcript: { segments: [{ start: 10, end: 14, text: 'You said you would never do this.', words: [] }, { start: 50, end: 54, text: 'I bet I can land this.' }] },
+        candidates: [{ id: 'c-60000', start: 48, event: 60, end: 66, score: 3, cues: [] }],
+        rejected: [],
+        reason: 'found',
+      };
+    };
+    const two = scriptedClaude({
+      clipper: () => ({
+        clips: [
+          clipReply('Landing', [{ candidateId: 'c-60000' }]),
+          clipReply('Never', [{ start: 9, event: 14, end: 25, quote: 'you would never do this' }]),
+        ],
+        reason: 'two stories',
+      }),
+    });
+    const { runDir, claude } = await night({ over: { maxClipsPerRecording: 2 }, fake: { ids: ['c'] }, deps: { find }, claude: two });
+    assert.equal(counter.calls, 1);
+    assert.deepEqual(claude.calls.map((c) => c.agent), ['scout', 'analyst', 'clipper', 'reviewer', 'reviewer']);
+    assert.deepEqual(statuses(runDir), { c: 'queued_for_creator', 'c~2': 'queued_for_creator' });
+    assert.equal(new RunStore(runDir).getCase('c~2').plan.title, 'Never');
+    const units = journalOf(runDir).records.filter((r) => r.stage === 'unit' && r.decision === 'done').map((r) => r.receipt.unit);
+    assert.ok(units.includes('render:c:1') && units.includes('render:c~2:1'));
+  });
+
+  it('drops a clip whose quote was never said', async () => {
+    const claude = scriptedClaude({
+      clipper: () => ({ clips: [clipReply('Invented', [{ start: 48, event: 55, end: 66, quote: 'I can fly' }])], reason: 'looks good' }),
+    });
+    const { runDir, fakes } = await night({ fake: { ids: ['a'] }, claude });
+    assert.equal(statuses(runDir).a, 'no_highlight');
+    assert.ok(!fakes.calls().some((c) => c.stage === 'render'));
+    assert.ok(journalOf(runDir).records.some((r) => /quote is not in the transcript/.test(r.decision ?? '')));
+  });
+
+  it('reads a long recording in parts, and a restart pays only for the part that was cut off', async () => {
+    const dir = temp();
+    const runDir = path.join(dir, 'run');
+    const fakes = makeFakes({ dir, ids: ['a'] });
+    const { counter, find } = longFind();
+    const options = { config: testConfig(), runDir, deps: { ...fakes.deps, find } };
+
+    // The first run gets stuck in its second clipper call.
+    const before = scriptedClaude({ clipper });
+    let stop;
+    let reached;
+    const stuck = new Promise((resolve) => { reached = resolve; });
+    const abandoned = runShift({
+      ...options,
+      execute: (call) => {
+        if (!call.prompt.includes('You are the Clipper') || !before.calls.some((c) => c.agent === 'clipper')) return before(call);
+        return new Promise((_, reject) => { stop = () => reject(new Error('cut off')); reached(); });
+      },
+    });
+    await stuck;
+    unlinkSync(path.join(runDir, 'lock.json')); // as if its process had died
+
+    const claude = scriptedClaude({ clipper });
+    await runShift({ ...options, resume: true, execute: claude });
+    const clipperBriefs = claude.calls.filter((c) => c.agent === 'clipper').map((c) => c.brief);
+    assert.deepEqual(clipperBriefs.map((b) => b.part ?? 'final'), ['2 of 2', 'final'], 'part 1 was not asked again');
+    assert.deepEqual(clipperBriefs[1].proposals.map((p) => p.id), ['1.1', '2.1']);
+    assert.equal(counter.calls, 1);
+    assert.equal(statuses(runDir).a, 'queued_for_creator');
+    // scout, analyst, part 1, part 2 cut off, part 2 again, final, two reviews
+    assert.equal(readJson(path.join(runDir, 'model-budget.json')).used, 8);
+
+    stop();
+    await abandoned;
+  });
+
+  it('takes maxClipsPerRecording from the config, 1 by default', () => {
+    const file = path.join(temp(), 'shift.json');
+    const load = (over) => {
+      writeFileSync(file, JSON.stringify({ manifest: 'm.jsonl', maxModelCalls: 5, ...over }));
+      return loadConfig(file).maxClipsPerRecording;
+    };
+    assert.equal(load({}), 1);
+    assert.equal(load({ maxClipsPerRecording: 3 }), 3);
+    assert.throws(() => load({ maxClipsPerRecording: 0 }), /maxClipsPerRecording/);
+  });
+});
+
+describe('music', () => {
+  const song = (name) => ({ file: `music/${name}.mp3`, creditLine: `${name} by Someone` });
+  const challenge = [song('one'), song('two'), song('three')];
+  const musicOf = (runDir, id) => new RunStore(runDir).getCase(id).plan.music;
+  const plannedLine = (runDir, id) => journalOf(runDir).records.find((r) => r.caseId === id && /^plan /.test(r.decision ?? '')).decision;
+
+  it('checks the config', () => {
+    const file = path.join(temp(), 'shift.json');
+    const load = (music) => {
+      writeFileSync(file, JSON.stringify({ manifest: 'm.jsonl', maxModelCalls: 5, music }));
+      return loadConfig(file).music;
+    };
+    assert.equal(load(undefined), null);
+    assert.deepEqual(load({ challenge }), { challenge });
+    const invalid = [
+      [[song('one')], /must be an object/],
+      [{ funny: challenge }, /unknown story type "funny"/],
+      [{ tender: [] }, /"music\.tender" must be a non-empty list/],
+      [{ tender: song('one') }, /"music\.tender" must be a non-empty list/],
+      [{ tender: [null] }, /music\.tender\[0\]\.file" must be a non-empty string/],
+      [{ tender: [{ ...song('one'), file: ' ' }] }, /file" must be a non-empty string/],
+      [{ tender: [song('one'), { file: 'music/two.mp3' }] }, /music\.tender\[1\]\.creditLine" must be a non-empty string/],
+      [{ tender: [{ ...song('one'), file: '/music/one.mp3' }] }, /not an absolute path/],
+      [{ tender: [{ ...song('one'), file: 'music/../../one.mp3' }] }, /must not contain "\.\."/],
+      [{ tender: [{ ...song('one'), file: 'https://example.test/one.mp3' }] }, /not a URL/],
+    ];
+    for (const [music, message] of invalid) assert.throws(() => load(music), message, JSON.stringify(music));
+  });
+
+  it('fits the story type, and is null when that type has none', async () => {
+    const claude = scriptedClaude({
+      clipper: ({ recording, candidates }) => ({
+        clips: [clipReply('T', [{ candidateId: candidates[0].id }], { storyType: recording.id === 'a' ? 'tender' : 'strange' })], reason: 'r',
+      }),
+    });
+    const { runDir } = await night({ over: { music: { challenge, tender: [song('soft')] } }, fake: { ids: ['a', 'b'] }, claude });
+    assert.deepEqual(musicOf(runDir, 'a'), song('soft'));
+    assert.match(plannedLine(runDir, 'a'), /music music\/soft\.mp3/);
+    assert.equal(musicOf(runDir, 'b'), null);
+    assert.match(plannedLine(runDir, 'b'), /no music/);
+  });
+
+  it('gives each case an unused entry while one is free, then repeats', async () => {
+    const files = async (list) => {
+      const { runDir } = await night({ over: { music: { challenge: list } } });
+      return new Set(['a', 'b', 'c'].map((id) => musicOf(runDir, id).file)).size;
+    };
+    assert.equal(await files(challenge), 3);
+    assert.equal(await files(challenge.slice(0, 2)), 2);
+  });
+
+  it('stays the same on a recut', async () => {
+    const { runDir } = await night({ over: { music: { challenge } }, fake: { ids: ['a'] } });
+    const { plan } = new RunStore(runDir).getCase('a');
+    assert.ok(plan.recutOf, 'the clip was recut');
+    const rendered = ['render-1-1', 'render-2-2'].map((round) => readJson(path.join(runDir, 'work', 'a', round, 'plan.json')).style.music);
+    assert.ok(challenge.some((entry) => entry.file === plan.music.file));
+    assert.deepEqual(rendered, [plan.music, plan.music]);
+  });
+
+  it('is chosen again exactly when a run stops between saving two clips and resumes', async () => {
+    const over = { maxClipsPerRecording: 2, music: { challenge } };
+    const claude = scriptedClaude({
+      clipper: () => ({
+        clips: [
+          clipReply('Landing', [{ candidateId: 'c-60000' }]),
+          clipReply('Never', [{ start: 9, event: 14, end: 25, quote: 'you would never do this' }]),
+        ],
+        reason: 'two stories',
+      }),
+    });
+    const find = async () => ({
+      duration: 120,
+      transcript: { segments: [{ start: 10, end: 14, text: 'You said you would never do this.' }] },
+      candidates: [{ id: 'c-60000', start: 48, event: 60, end: 66, score: 3, cues: [] }],
+      rejected: [],
+      reason: 'found',
+    });
+    const { runDir, fakes } = await night({ over, fake: { ids: ['c'] }, deps: { find }, claude });
+    const before = ['c', 'c~2'].map((id) => musicOf(runDir, id));
+    assert.notDeepEqual(before[0], before[1]);
+
+    // Put the run back to where "c~2" was saved but "c" was not.
+    const store = new RunStore(runDir);
+    store.saveState({ ...store.state(), status: 'running' });
+    store.saveCase('c', { status: 'found', plan: null, extraClips: null });
+    unlinkSync(store.receiptFile('clip:c:1.clipper_apply'));
+    store.saveUnit('clip:c:1', { status: 'new' });
+    await runShift({ config: testConfig(over), runDir, resume: true, deps: { ...fakes.deps, find }, execute: claude });
+    assert.deepEqual(['c', 'c~2'].map((id) => musicOf(runDir, id)), before);
   });
 });
 

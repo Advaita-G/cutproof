@@ -1,6 +1,6 @@
 import { readJournal, redact, writeFileAtomic, writeJsonAtomic } from './journal.mjs';
 
-const ORDER = ['published', 'queued_for_creator', 'unknown_delivery', 'held', 'no_highlight', 'failed', 'skipped', 'queued'];
+const ORDER = ['published', 'queued_for_creator', 'unknown_delivery', 'held', 'no_highlight', 'failed', 'skipped', 'planned', 'queued'];
 const TITLES = {
   published: 'Posted (remote id and visibility verified)',
   queued_for_creator: 'Queued for the creator (not posted)',
@@ -9,6 +9,7 @@ const TITLES = {
   no_highlight: 'No highlight found',
   failed: 'Failed and skipped',
   skipped: 'Skipped by the scout',
+  planned: 'Planned but not rendered before the run ended',
   queued: 'Not reached before the run ended',
 };
 
@@ -22,6 +23,7 @@ function describeCase(c) {
     lines.push(`  - source: ${c.plan.source}, credit ${c.plan.credit}, shots ${shots}`);
   }
   if (c.render) lines.push(`  - clip: ${c.render.outputPath} sha256 ${c.render.sha256}`);
+  if (c.watched) lines.push(`  - contact sheet: ${c.watched.sheet}`);
   if (c.review) lines.push(`  - reviewer: ${c.review.verdict} — ${c.review.reason}${c.review.timestamp === null ? '' : ` (at ${seconds(c.review.timestamp)})`}`);
   if (c.recut) lines.push(`  - recut requested: shot ${c.recut.shot} ${c.recut.edit} by ${seconds(c.recut.seconds)}`);
   if (c.reason && c.status !== 'published') lines.push(`  - reason: ${c.reason}`);
@@ -63,7 +65,7 @@ export function writeReport({ store, journalFile, runId, startedAt, endedAt, end
     journalTornLines: torn,
     completedByStage: store.completedByStage(),
     rolesThatRan: roles,
-    cases: cases.map(({ id, status, topic, reason, plan, render, review, publish }) => ({ id, status, topic, reason, plan, render, review, publish })),
+    cases: cases.map(({ id, status, topic, reason, plan, render, watched, review, publish }) => ({ id, status, topic, reason, plan, render, watched, review, publish })),
     scoutHold: state.scoutHold ?? null,
     rules: state.rules ?? null,
     repair: state.repair ?? null,
@@ -105,7 +107,7 @@ export function writeReport({ store, journalFile, runId, startedAt, endedAt, end
   } else {
     out.push('- No policy experiment ran. See the journal for the reason (no repeated mistake, no repair adapter, no held-out set, model hold, or stop time).');
   }
-  out.push('', '## Limits', '- The reviewer saw the plan and the renderer report, not the video itself.');
+  out.push('', '## Limits', '- The reviewer saw 18 still frames, the transcript and measured facts for each clip. It did not watch it move or hear it.');
 
   writeFileAtomic(store.path('report.md'), `${redact(out.join('\n'))}\n`);
   writeJsonAtomic(store.path('report.json'), redact(json));

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -94,6 +94,29 @@ describe('claude-cli provider', () => {
     assert.equal(budget.hold.reason, 'plan_limit');
   });
 
+  it('passes image files on and refuses anything that is not one real image file', async () => {
+    const dir = realpathSync(temp());
+    const image = path.join(dir, 'sheet.jpg');
+    writeFileSync(image, 'x');
+    writeFileSync(path.join(dir, 'notes.txt'), 'x');
+    writeFileSync(path.join(dir, 'a*.jpg'), 'x');
+    const withImages = (images) => ({ ...request, messages: [{ role: 'user', content: JSON.stringify({ images }) }] });
+
+    const { provider, executed } = setup({ replies: [reply({ ok: true }), reply({ ok: true })] });
+    await provider.generate(withImages([image]));
+    assert.deepEqual(executed[0].images, [image]);
+    assert.ok(executed[0].prompt.includes(`## Images\nOpen each of these files with Read before you answer:\n${image}`));
+    await provider.generate(request);
+    assert.deepEqual(executed[1].images, []);
+    assert.doesNotMatch(executed[1].prompt, /## Images/);
+
+    for (const bad of [path.join(dir, 'gone.jpg'), path.join(dir, 'notes.txt'), path.join(dir, 'a*.jpg'), 'sheet.jpg', dir]) {
+      const refused = setup({ replies: [reply({ ok: true })] });
+      await assert.rejects(refused.provider.generate(withImages([bad])), /not usable image files/);
+      assert.equal(refused.budget.used, 0, 'a refused image costs no call');
+    }
+  });
+
   it('reuses a saved answer instead of spending a call again', async () => {
     const cacheDir = temp();
     const first = setup({ replies: [reply({ ok: true })], cacheDir });
@@ -143,6 +166,25 @@ process.stdin.on('end', () => {
         else process.env[name] = value;
       }
     }
+  });
+
+  it('with images has only Read, for exactly those files, in an empty folder it removes again', async () => {
+    const fake = path.join(temp(), 'claude');
+    writeFileSync(fake, `#!${process.execPath}
+const fs = require('node:fs');
+process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), files: fs.readdirSync('.') }));
+`);
+    chmodSync(fake, 0o755);
+    const out = await runClaude({ command: fake, prompt: 'look', images: ['/work/sheet.jpg'], timeoutMs: 10_000 });
+    const { args, cwd, files } = JSON.parse(out.stdout);
+    const after = (flag) => args[args.indexOf(flag) + 1];
+    assert.equal(after('--tools'), 'Read');
+    assert.equal(after('--allowedTools'), 'Read(//work/sheet.jpg)');
+    assert.equal(args.filter((a) => a.startsWith('Read(')).length, 1);
+    assert.equal(after('--setting-sources'), '');
+    assert.deepEqual(files, []);
+    assert.notEqual(cwd, process.cwd());
+    assert.equal(existsSync(cwd), false);
   });
 
   it('kills a process that exceeds the time limit', async () => {

@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { defineTool } from '@future-agi/omega-core';
 import { TUNABLE, isHold } from './agents.mjs';
+import { MIN_SECONDS_AFTER_EVENT, groundClips, lengthProblem, withoutOverlaps } from './clips.mjs';
 import { digest, readJson, writeFileAtomic, writeJsonAtomic } from './journal.mjs';
+import { toRenderPlan } from './plan.mjs';
 import { DEFAULT_POLICY, validatePolicy } from './policy.mjs';
+import { chunkTranscript, compactTranscript, normalizeTranscript, segmentsIn } from './transcript.mjs';
 
 const MAX_PLAN_SECONDS = 120;
-const MIN_SECONDS_AFTER_EVENT = 0.5;
 
 export const RULE_TEXT = 'Keep only if: at least one additional complete story, no previously complete story lost, no drop in event recall, '
   + 'no increase in false positives, duplicates or safety failures, and the quality gate passed on the exact candidate revision.';
@@ -62,6 +64,13 @@ export function applyRecut(shots, { shot, edit, seconds }, duration) {
   if (edit === 'end_later') target.end = Math.min(duration, target.end + seconds);
   if (edit === 'end_earlier') target.end = Math.min(target.end, Math.max(target.event + MIN_SECONDS_AFTER_EVENT, target.end - seconds));
   return next;
+}
+
+/** The music for a case: always the same entry for the same id and used files, and an unused one while there is one. */
+export function chooseMusic(entries, caseId, usedFiles) {
+  const unused = entries.filter((entry) => !usedFiles.has(entry.file));
+  const pool = unused.length > 0 ? unused : entries;
+  return pool.length > 0 ? pool[Number.parseInt(digest(caseId).slice(0, 8), 16) % pool.length] : null;
 }
 
 const locate = (workDir, file) => {
@@ -135,6 +144,29 @@ export function createStageTools(ctx) {
   const applied = (stage, decision, next) => ({ decision, next, content: { stage, decision, next } });
   const hold = (stage, decision, brief) => ({ ...applied(stage, `hold: ${decision.hold}`, 'continue model-free work'), inputDigest: digest(brief) });
   const heldCase = (id, reason) => store.saveCase(id, { status: 'held', reason });
+  /** What the finder read from the recording a case was cut from. It is saved once, on the recording's own case. */
+  const foundFor = (c) => store.getCase(c.recordingId ?? c.id).found;
+
+  /** Save one planned case per clip and return the plans. The recording's own case takes the first; the others are "<recording>~2" and so on. */
+  const savePlans = (caseId, cuts) => {
+    const { source, credit, session } = recordings.get(caseId);
+    const { topic, found } = store.getCase(caseId);
+    // Leave out this recording's own cases: a crash halfway through saving must not change the choice.
+    const earlier = store.cases().filter((c) => (c.recordingId ?? c.id) !== caseId);
+    const usedFiles = new Set(earlier.flatMap((c) => (c.plan?.music ? [c.plan.music.file] : [])));
+    const planFor = (id, cut) => {
+      const music = chooseMusic(config.music?.[cut.storyType] ?? [], id, usedFiles);
+      if (music) usedFiles.add(music.file);
+      return {
+        ...cut, id: `${id}-cut`, sourceId: caseId, source, credit, session, topic, transcript: segmentsIn(found.transcript, cut.shots), music,
+      };
+    };
+    const extraClips = cuts.slice(1).map((_, i) => `${caseId}~${i + 2}`);
+    const plans = [caseId, ...extraClips].map((id, i) => planFor(id, cuts[i]));
+    extraClips.forEach((id, i) => store.saveCase(id, { recordingId: caseId, topic, plan: plans[i + 1], status: 'planned' }));
+    store.saveCase(caseId, { plan: plans[0], extraClips, status: 'planned' }); // last: it moves the recording on
+    return plans;
+  };
 
   return [
     define({
@@ -196,34 +228,56 @@ export function createStageTools(ctx) {
         let found = store.getCase(caseId).found;
         if (!found) {
           const { duration, transcript = [], candidates, rejected, reason } = await deps.find(recording, policy);
-          found = { duration, transcript, candidates, rejected, reason };
+          found = { duration, transcript: normalizeTranscript(transcript), candidates, rejected, reason };
         }
-        const status = found.candidates.length > 0 ? 'found' : 'no_highlight';
-        store.saveCase(caseId, { found, status, ...(status === 'no_highlight' ? { reason: found.reason } : {}) });
-        const decision = status === 'found' ? `${found.candidates.length} candidate(s), ${found.rejected.length} rejected` : `no highlight: ${found.reason}`;
+        // Speech alone is enough to go on: the clipper reads the words, which the finder cannot judge.
+        const status = found.candidates.length > 0 || found.transcript.length > 0 ? 'found' : 'no_highlight';
+        const parts = chunkTranscript(found.transcript, found.duration).length;
+        store.saveCase(caseId, { found, parts, status, ...(status === 'no_highlight' ? { reason: found.reason } : {}) });
+        const decision = status === 'found'
+          ? `${found.candidates.length} candidate(s), ${found.rejected.length} rejected, transcript in ${parts} part(s)`
+          : `no highlight: ${found.reason}`;
         return { decision, next: status === 'found' ? 'clipper picks' : 'end of case', content: { caseId, status }, inputDigest: digest({ id: caseId, duration: found.duration }) };
       },
     }),
 
     define({
-      name: 'clipper_prep', stage: 'clipper', agent: 'clipper', description: 'Collect the finder result, style rules and topic.',
-      async run({ caseId }) {
-        const c = store.getCase(caseId);
+      name: 'clipper_prep', stage: 'clipper', agent: 'clipper', description: 'Collect one transcript part with its candidates, or the proposals from every part.',
+      async run({ unit, caseId }) {
+        const { found, topic, parts, proposals } = store.getCase(caseId);
         const { id, credit, session } = recordings.get(caseId);
-        const brief = {
-          recording: { id, credit, session, duration: c.found.duration },
-          topic: c.topic,
-          candidates: c.found.candidates,
-          rejected: c.found.rejected,
-          finderReason: c.found.reason,
+        const shared = {
+          recording: { id, credit, session, duration: found.duration },
+          topic,
           rules: store.state()?.rules ?? [],
+          maxClips: config.maxClipsPerRecording ?? 1,
         };
-        return { decision: `${brief.candidates.length} candidate(s) for the clipper`, next: 'clipper picks', content: brief, inputDigest: digest(brief) };
+        if (unit.endsWith(':final')) {
+          const brief = {
+            ...shared,
+            proposals: proposals.map(({ id: proposalId, title, storyType, turn, reason, shots }) => ({
+              id: proposalId, title, storyType, turn, reason, shots, transcript: compactTranscript(segmentsIn(found.transcript, shots)),
+            })),
+          };
+          return { decision: `${proposals.length} proposal(s) from ${parts} part(s)`, next: 'clipper chooses', content: brief, inputDigest: digest(brief) };
+        }
+        const part = Number(unit.split(':').pop());
+        const { from, to, transcript } = chunkTranscript(found.transcript, found.duration)[part - 1];
+        const inPart = (moment) => moment.event >= from && moment.event < to;
+        const brief = {
+          ...shared,
+          part: `${part} of ${parts}`,
+          transcript,
+          candidates: found.candidates.filter(inPart),
+          rejected: found.rejected.filter(inPart),
+          finderReason: found.reason,
+        };
+        return { decision: `part ${brief.part}: ${brief.candidates.length} candidate(s) for the clipper`, next: 'clipper picks', content: brief, inputDigest: digest(brief) };
       },
     }),
 
     define({
-      name: 'clipper_apply', stage: 'clipper', agent: 'clipper', description: 'Turn the clipper picks into an edit plan.',
+      name: 'clipper_apply', stage: 'clipper', agent: 'clipper', description: 'Keep the clips the recording supports; plan them once every part was read.',
       async run({ unit, caseId, input }) {
         const brief = briefOf(unit, 'clipper_prep');
         const decision = decisionOf(input);
@@ -231,34 +285,33 @@ export function createStageTools(ctx) {
           heldCase(caseId, `model unavailable at the clipper: ${decision.hold}`);
           return hold('clipper', decision, brief);
         }
-        if (decision.picks.length === 0) {
-          store.saveCase(caseId, { status: 'no_highlight', reason: decision.reason });
-          return { ...applied('clipper', `no highlight: ${decision.reason}`, 'end of case'), inputDigest: digest(brief) };
-        }
-        const byId = new Map(brief.candidates.map((c) => [c.id, c]));
-        const shots = decision.picks.map((p) => {
-          const c = byId.get(p.candidateId);
-          return { sourceId: caseId, start: p.start ?? c.start, event: c.event, end: p.end ?? c.end };
-        });
-        checkShots(shots, brief.recording.duration);
-        const recording = recordings.get(caseId);
-        const transcript = store.getCase(caseId).found.transcript.filter((s) => shots.some((sh) => s.end > sh.start && s.start < sh.end));
-        const plan = {
-          id: `${caseId}-cut`,
-          sourceId: caseId,
-          source: recording.source,
-          credit: recording.credit,
-          session: recording.session,
-          title: decision.title,
-          captionHint: decision.captionHint ?? null,
-          topic: brief.topic,
-          candidateIds: decision.picks.map((p) => p.candidateId),
-          shots,
-          transcript,
-          reason: decision.reason,
+        const done = (text, next) => ({ ...applied('clipper', text, next), inputDigest: digest(brief) });
+        const nothing = (reason) => {
+          store.saveCase(caseId, { status: 'no_highlight', reason });
+          return done(`no highlight: ${reason}`, 'end of case');
         };
-        store.saveCase(caseId, { plan, status: 'planned' });
-        return { ...applied('clipper', `plan "${plan.title}" with ${shots.length} shot(s)`, 'editor renders'), inputDigest: digest(brief) };
+        const plan = (cuts, note = '') => {
+          cuts.forEach((cut) => checkShots(cut.shots, brief.recording.duration));
+          const planned = savePlans(caseId, cuts).map(({ title, shots, music }) => `"${title}" with ${shots.length} shot(s) and ${music ? `music ${music.file}` : 'no music'}`);
+          return done(`plan ${planned.join(', ')}${note}`, 'editor renders');
+        };
+
+        const c = store.getCase(caseId);
+        if (brief.proposals) {
+          const chosen = withoutOverlaps(decision.choose.map((id) => c.proposals.find((p) => p.id === id)));
+          return chosen.length > 0 ? plan(chosen) : nothing(decision.reason);
+        }
+
+        const { cuts, dropped } = groundClips(decision.clips, { candidates: brief.candidates, transcript: c.found.transcript, duration: brief.recording.duration });
+        const note = dropped.length > 0 ? `; dropped ${dropped.join('; ')}` : '';
+        if (c.parts === 1) return cuts.length > 0 ? plan(cuts, note) : nothing(`${decision.reason}${note}`);
+
+        const part = Number(unit.split(':').pop());
+        const earlier = (c.proposals ?? []).filter((p) => p.part !== part);
+        const proposals = [...earlier, ...cuts.map((cut, i) => ({ ...cut, id: `${part}.${i + 1}`, part }))];
+        if (part === c.parts && proposals.length === 0) return nothing(`no part had a good clip; the last said: ${decision.reason}${note}`);
+        store.saveCase(caseId, { proposals, partsDone: part, status: part === c.parts ? 'choosing' : 'found' });
+        return done(`part ${part} of ${c.parts}: ${cuts.length} proposal(s)${note}`, part === c.parts ? 'clipper chooses' : 'clipper reads the next part');
       },
     }),
 
@@ -272,18 +325,20 @@ export function createStageTools(ctx) {
         }
         let { plan } = c;
         if (round === 2 && !plan.recutOf) {
-          const shots = applyRecut(plan.shots, c.recut, c.found.duration);
-          if (digest(shots) === digest(plan.shots)) {
-            heldCase(caseId, 'the requested recut changed nothing');
-            return { decision: 'hold: the requested recut changed nothing', next: 'end of case', content: { caseId, round }, inputDigest: digest(plan) };
+          const { duration, transcript } = foundFor(c);
+          const shots = applyRecut(plan.shots, c.recut, duration);
+          const problem = digest(shots) === digest(plan.shots) ? 'it changed nothing' : lengthProblem(shots);
+          if (problem) {
+            heldCase(caseId, `the requested recut was not made: ${problem}`);
+            return { decision: `hold: the requested recut was not made: ${problem}`, next: 'end of case', content: { caseId, round }, inputDigest: digest(plan) };
           }
-          checkShots(shots, c.found.duration);
-          plan = { ...plan, shots, recutOf: plan.id, transcript: c.found.transcript.filter((s) => shots.some((sh) => s.end > sh.start && s.start < sh.end)) };
+          checkShots(shots, duration);
+          plan = { ...plan, shots, recutOf: plan.id, transcript: segmentsIn(transcript, shots) };
           store.saveCase(caseId, { plan });
         }
         const workDir = store.path('work', caseId, `render-${round}-${(c.renderAttempts ?? 0) + 1}`);
         store.saveCase(caseId, { renderAttempts: (c.renderAttempts ?? 0) + 1 });
-        const out = await deps.render(plan, config.mediaRoot, workDir);
+        const out = await deps.render(toRenderPlan(plan), { mediaRoot: config.mediaRoot, workDir });
         if (out?.reviewStatus !== 'pending') throw new Error(`renderer must return reviewStatus "pending", got ${JSON.stringify(out?.reviewStatus)}`);
         const outputFile = locate(workDir, out.outputPath);
         const planFile = locate(workDir, out.planPath);
@@ -302,10 +357,18 @@ export function createStageTools(ctx) {
     }),
 
     define({
-      name: 'reviewer_prep', stage: 'reviewer', agent: 'reviewer', description: 'Collect the plan and the renderer report for the reviewer.',
+      name: 'reviewer_prep', stage: 'reviewer', agent: 'reviewer', description: 'Make a contact sheet of the finished clip, measure it, and collect the plan.',
       async run({ caseId }) {
         const c = store.getCase(caseId);
-        const brief = { plan: c.plan, render: c.render, recutAllowed: !c.recutDone };
+        const { sheet, facts } = await deps.inspect(path.join(store.dir, c.render.outputPath), toRenderPlan(c.plan));
+        store.saveCase(caseId, { watched: { sheet: rel(sheet), facts } });
+        const brief = {
+          plan: { ...c.plan, transcript: compactTranscript(c.plan.transcript) },
+          render: { sha256: c.render.sha256, details: c.render.details },
+          facts,
+          recutAllowed: !c.recutDone,
+          images: [realpathSync(sheet)], // the provider shows these files to the model
+        };
         return { decision: `clip ${c.render.sha256.slice(0, 12)} for review`, next: 'reviewer judges', content: brief, inputDigest: digest(brief) };
       },
     }),

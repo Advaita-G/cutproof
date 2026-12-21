@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { AGENTS, TUNABLE, agentSpecs, isHold, validators, withParameter } from '../src/agents.mjs';
 import { DEFAULT_POLICY } from '../src/policy.mjs';
 import { applyRecut, judgeEvaluation } from '../src/stages.mjs';
+import { clipReply } from '../test-support/scripted-claude.mjs';
 
 describe('agent specs', () => {
   it('has the six deciding agents, all on claude-cli with no tools', () => {
@@ -43,20 +44,51 @@ describe('analyst validator', () => {
 });
 
 describe('clipper validator', () => {
-  const brief = { candidates: [{ id: 'a-1', start: 10, event: 20, end: 30 }] };
-  it('keeps the event inside the picked window', () => {
-    const pick = { candidateId: 'a-1', start: 12, end: 28 };
-    assert.deepEqual(AGENTS.clipper.validate({ picks: [pick], title: 'T', reason: 'r' }, brief), []);
-    assert.notEqual(AGENTS.clipper.validate({ picks: [{ ...pick, start: 22 }], title: 'T', reason: 'r' }, brief).length, 0);
-    assert.notEqual(AGENTS.clipper.validate({ picks: [{ ...pick, end: 40 }], title: 'T', reason: 'r' }, brief).length, 0);
-    assert.notEqual(AGENTS.clipper.validate({ picks: [{ candidateId: 'x' }], title: 'T', reason: 'r' }, brief).length, 0);
+  const brief = { candidates: [{ id: 'a-1', start: 10, event: 20, end: 30 }], maxClips: 1 };
+  const spoken = { start: 40, event: 50, end: 60, quote: 'I can land this' };
+  const problems = (over, picks = [{ candidateId: 'a-1' }]) => AGENTS.clipper.validate({ clips: [clipReply('T', picks, over)], reason: 'r' }, brief);
+
+  it('takes finder candidates and spoken moments', () => {
+    assert.deepEqual(problems({}), []);
+    assert.deepEqual(problems({}, [spoken]), []);
+    assert.notEqual(problems({}, [{ candidateId: 'x' }]).length, 0);
+    assert.notEqual(problems({}, [{ ...spoken, quote: '' }]).length, 0);
+    assert.notEqual(problems({}, [{ ...spoken, event: 70 }]).length, 0);
+    assert.notEqual(problems({}, []).length, 0);
   });
-  it('allows no pick when it says why', () => assert.deepEqual(AGENTS.clipper.validate({ picks: [], reason: 'weak evidence' }, brief), []));
+  it('limits story types, tones, emphasis words, labels and clips', () => {
+    const word = { word: 'land', tone: 'win' };
+    const label = { text: 'stares', start: 41, end: 42 };
+    assert.deepEqual(problems({ emphasis: [word, word, word, word], labels: [label, label] }), []);
+    assert.notEqual(problems({ emphasis: [word, word, word, word, word] }).length, 0);
+    assert.notEqual(problems({ emphasis: [{ ...word, tone: 'loud' }] }).length, 0);
+    assert.notEqual(problems({ labels: [label, label, label] }).length, 0);
+    assert.notEqual(problems({ storyType: 'funny' }).length, 0);
+    assert.notEqual(problems({ turn: null }).length, 0);
+    const clip = clipReply('T', [spoken]);
+    assert.notEqual(AGENTS.clipper.validate({ clips: [clip, clip], reason: 'r' }, brief).length, 0);
+  });
+  it('is told to start before the action, not on the reaction line', () => {
+    assert.match(AGENTS.clipper.instructions, /must start 2 to 4 seconds before that line/);
+    assert.match(AGENTS.clipper.instructions, /event is when the action happens, not when it is described/);
+  });
+  it('allows no clip when it says why', () => {
+    assert.deepEqual(AGENTS.clipper.validate({ clips: [], reason: 'weak evidence' }, brief), []);
+    assert.notEqual(AGENTS.clipper.validate({ clips: [] }, brief).length, 0);
+  });
+  it('chooses only among the proposals in the final round', () => {
+    const final = { proposals: [{ id: '1.1' }, { id: '2.1' }], maxClips: 1 };
+    assert.deepEqual(AGENTS.clipper.validate({ choose: ['2.1'], reason: 'r' }, final), []);
+    assert.deepEqual(AGENTS.clipper.validate({ choose: [], reason: 'r' }, final), []);
+    assert.notEqual(AGENTS.clipper.validate({ choose: ['3.1'], reason: 'r' }, final).length, 0);
+    assert.notEqual(AGENTS.clipper.validate({ choose: ['1.1', '2.1'], reason: 'r' }, final).length, 0);
+  });
 });
 
 describe('reviewer validator', () => {
   const brief = { plan: { shots: [{}] }, recutAllowed: true };
-  const recut = { verdict: 'recut', reason: 'late', timestamp: 1, mistake: 'late_start', recut: { shot: 0, edit: 'start_earlier', seconds: 2 } };
+  const looked = { frames: 'two faces, then a stare', captionsHideFaces: false, storySurvives: true, worthWatching: true };
+  const recut = { ...looked, verdict: 'recut', reason: 'late', timestamp: 1, mistake: 'late_start', recut: { shot: 0, edit: 'start_earlier', seconds: 2 } };
   it('allows exactly one specific recut, only once', () => {
     assert.deepEqual(AGENTS.reviewer.validate(recut, brief), []);
     assert.notEqual(AGENTS.reviewer.validate(recut, { ...brief, recutAllowed: false }).length, 0);
@@ -64,8 +96,16 @@ describe('reviewer validator', () => {
     assert.notEqual(AGENTS.reviewer.validate({ ...recut, recut: { ...recut.recut, shot: 3 } }, brief).length, 0);
   });
   it('needs a named mistake for anything but accept', () => {
-    assert.deepEqual(AGENTS.reviewer.validate({ verdict: 'accept', reason: 'good', timestamp: null, mistake: null }, brief), []);
-    assert.notEqual(AGENTS.reviewer.validate({ verdict: 'hold', reason: 'bad', timestamp: null, mistake: null }, brief).length, 0);
+    assert.deepEqual(AGENTS.reviewer.validate({ ...looked, verdict: 'accept', reason: 'good', timestamp: null, mistake: null }, brief), []);
+    assert.notEqual(AGENTS.reviewer.validate({ ...looked, verdict: 'hold', reason: 'bad', timestamp: null, mistake: null }, brief).length, 0);
+  });
+  it('cannot accept hidden faces, a lost story, a boring clip or frames it did not describe', () => {
+    const accept = { ...looked, verdict: 'accept', reason: 'good', timestamp: null, mistake: null };
+    for (const bad of [{ captionsHideFaces: true }, { storySurvives: false }, { worthWatching: false }, { frames: '' }, { worthWatching: undefined }]) {
+      assert.notEqual(AGENTS.reviewer.validate({ ...accept, ...bad }, brief).length, 0, JSON.stringify(bad));
+    }
+    assert.notEqual(AGENTS.reviewer.validate({ ...recut, worthWatching: false }, brief).length, 0, 'a recut does not fix boring');
+    assert.deepEqual(AGENTS.reviewer.validate({ ...accept, verdict: 'hold', mistake: 'boring', worthWatching: false }, brief), []);
   });
 });
 
