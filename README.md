@@ -4,7 +4,7 @@
 
 A creator marks a reaction at second eight. The requested clip starts at seven, but playback starts at ten. CutProof is a Night Shift project for engineers who maintain clipping software. The product goal is an overnight test and repair workflow that shows exactly what survived a cut.
 
-[Product specification](docs/PROJECT.md) · [Rules and 100-point scorecard](docs/NIGHT_SHIFT.md) · [Teammate instructions](AGENTS.md) · [Build plan](docs/superpowers/plans/2026-12-20-night-shift.md)
+[Product specification](docs/PROJECT.md) · [Rules and 100-point scorecard](docs/NIGHT_SHIFT.md) · [Teammate instructions](AGENTS.md) · [Build plan](docs/superpowers/plans/2026-12-20-night-shift.md) · [Five spec reviews](docs/REVIEWS.md)
 
 ## Try the media probe
 
