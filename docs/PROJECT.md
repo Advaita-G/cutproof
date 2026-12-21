@@ -1,0 +1,71 @@
+# CutProof | Preserve the moment
+
+**Product contract v1.** Two collaborators. This is a specification, not a list of finished features. [Build order](superpowers/plans/2026-12-20-night-shift.md) · [Rules, tools and scoring](NIGHT_SHIFT.md) · [Agent handoff](../AGENTS.md)
+
+## The promise
+
+A creator chooses a reaction at second eight. The export job says success. Playback starts at second ten. The audience never sees the reaction. The developer maintaining the clipping service has to replay footage, reconstruct the cut, fix the export policy and retest other formats after each change.
+
+Each night CutProof runs that engineering work. It uses the output that viewers actually receive to determine whether an export preserved the selected moment. In the morning a developer can play the failed cut and a corrected version, inspect the change, and reproduce the results. A creator sees only approved cuts.
+
+**Our strongest objection** is that always re-encoding could fix the example without agents. Compare three policies on identical source files. Fast copy can miss the moment. Accurate encode is the safety baseline. The proposed policy must preserve validated cheap copies, repair the misses and hold ambiguous cases. Show actual elapsed time, encoded seconds, bytes and correctness side by side. If the proposal loses, say so. A fallback cut and a code repair are separate outcomes.
+
+## One end-to-end example
+
+1. Select a licensed source and an event anchor. For the public probe use a twelve-second, 30 fps test pattern, five-second keyframe spacing, no B frames. Request [7, 11) seconds with event at 8. The reference has frames 210 through 329, including frame 240.
+2. Run the exporter. Inspect actual decoded frames. In the original local reproduction the fast copy returned only 30 of 120 frames. FFmpeg returned success. Keep the observation even if a different build behaves differently.
+3. Quality Auditor blocks the cut. Save a source ID, input options, version, missing interval, actual first frame and event evidence. Produce a separately labeled rescue cut when possible.
+4. Research Scientist groups related failures and isolates the shortest reproducer. Compare a known good export with the failure. If the issue is corrupt input, hold it. Do not send every bad clip to an editor.
+5. Software Engineer passes the failing example to Tirion in a disposable branch. Tirion edits only the policy choosing the export strategy. The evaluator runs the candidate against untouched cases, including one chosen by the judge. Keep the unchanged version available. No live self-modification.
+6. Require independent tests, a SonarQube pass on that revision and human review before merging. Show failed experiments and tradeoffs. Replay one input after a real shutdown without duplicating completed work.
+7. For an approved export, the publisher records an authorized destination receipt. Test locally by default. Publication is separate from quality scoring.
+
+## Twelve responsibilities
+
+Omega orchestrates the workflow. A role only counts as an agent when a real decision, input, output and next action are visible in the log. Model-free tools handle rendering, storage, timers and network delivery. The minimum engineering release prioritizes roles 8, 10, 11 and 12 with actual Omega agents; every remaining role is a product milestone with its own acceptance check.
+
+| # | Owner and purpose | Input → decision → evidence |
+|---|---|---|
+| 1 | Trend Scout | Permitted trend sources → rank relevant topics by recency and support → dated links or no signal. |
+| 2 | Stream Hunter | Approved recordings, audio, chat if permitted → identify candidates → timed moments and signal sources. Silence is not a rejection. |
+| 3 | Context Analyst | Candidates plus surrounding footage → identify setup and outcome → anchor and provenance. Reject unrelated loud reactions. |
+| 4 | Claude, Reference Researcher | Cleared examples and comparable ordinary clips → study hook and payoff → timecoded observations. Popularity alone proves no cause. |
+| 5 | Claude, Editing Analyst | Actual image, motion and sound → measure cuts, crop, caption timing, silence, audio balance → reusable principles. Mark missing modalities. |
+| 6 | Claude, Creative Director | Raw source plus observations → choose original story, target length and sequence → edit plan with reasons. |
+| 7 | Claude, Video Editor | Edit plan → create edit decision list for rendering tools → original vertical cut, captions and audio mix. Preserve context and credit. |
+| 8 | Claude, Quality Auditor | Watch and listen to rendered cut. Combine independent frame/audio checks and creative review → accept, request bounded recut, or hold with timestamp. |
+| 9 | Publisher | Approved hash, title, privacy and destination → verify permission → delivery receipt, queued, held or unknown. Never assume success. |
+| 10 | Research Scientist | Recurring failures and costs → propose a falsifiable change → reproducer and expected improvement. |
+| 11 | Software Engineer | Reproducer and allowed files → invoke Tirion → patch, diff summary and checks. Never edit the scoring process. |
+| 12 | Independent Evaluator | Frozen candidate plus previously unseen cases → compare with baselines → reject, hold or recommend. Record evidence, never merge. |
+
+Creative example: compare two independent, authorized playthroughs of one mission. Identify the event by game cues and scene context. Keep the contrast between the players' reactions. Label separate runs, never imply a shared session. Reject an unrelated third clip even when it is louder. Learn from timing and emphasis without copying footage, captions or music. No public GTA footage is bundled. Use a replay of owned material when streams end.
+
+## Shared interfaces
+
+The intake owner emits one JSON object per line in a private manifest. Times are finite seconds on the decoded source timeline. One record describes one uninterrupted shot.
+
+```json
+{"id":"take-01","source":"takes/a.mp4","start":7,"event":8,"end":11,"credit":"Creator A","rights":"process","session":"run-a"}
+```
+
+Use unique IDs. Reject unknown rights, duplicate IDs, absolute paths, traversal, symlink escape, non-files, remote protocols, unknown duration and anything outside 0 ≤ start ≤ event < end ≤ source duration. Default rights are denied. Processing permission alone never authorizes publication. The media root, credits, authorization records and footage stay private. Only trusted local files. The synthetic probe uses integer seconds and duration = end minus start. Fractional timestamps require the real adapter, never round silently.
+
+An edit plan is a sequence of shots with source ID, in/out seconds, anchor, crop and optional subtitles. Save a mapping from source time to output time. Bind each approved edit to its media digest. A changed render needs new review. Hashes identify files, not ownership.
+
+For every step append UTC time, run ID, case ID, input digest, revision, role, step, attempt, status, elapsed milliseconds, reason and relative evidence IDs to a journal. No secrets, usernames, raw prompts, full paths or private transcript content. Persist the checkpoint with atomic replacement. Record terminal states including failed, withheld, pending review and uncertain delivery. Store summaries and media separately. Never log a model success when it timed out.
+
+## Verification rules
+
+* Synthetic constant-rate lossless tests compare decoded frame identities in order, frame count and event position. Use unique anchors. Include correct aligned copy, later start, extra preroll, truncated output, invalid input and end-of-file cases. Preserve the fast path when correct. Measure the reference once per source per configuration.
+* Real clips need separate checks. Do not compare raw hashes across a resize, overlay or lossy encode. First verify the clean cut using timestamped visual landmarks and matched audio. Verify the rendered output again against the edit plan. For calibration use labeled, cleared examples. Require a retained event within 100 ms, audio landmark within 100 ms of its expected position when sound is present, no missing intended speech or clipped captions. Hold ambiguous matches, missing required media or undecodable output. These are proposed tolerances to validate, not measurements.
+* Keep evaluation cases and scoring code out of the repair workspace. Split by source session, never adjacent windows from one session. Freeze the candidate before the independent set. Include an aligned positive, an off-boundary failure, an invalid negative and a novel boundary. New failures require fresh untouched cases on the next attempt. No test removal, training on hidden cases, changing gates, discarding slow cases or substituting fabricated metrics.
+* A proposal must restore a known failure, pass every safety check, retain correct copy decisions, and reduce encoded seconds versus always encoding on a mixed workload. Record per-case times and median for repeated comparisons. Never claim a speedup from fewer encoded seconds alone. Cap one repair and one retry per failure class per shift. Hold regressions for human review.
+* Constrain generated changes to a small declarative policy under src/policy/. Allow only a validated choice of copy or accurate encode from known conditions. Reject arbitrary commands, extra files and symlinks. No credentials in the experiment workspace. Run candidate evaluation separately from authorized Sonar analysis. If isolation cannot be enforced, keep the patch for manual review.
+* Save distinct receipts for expensive work and side effects. On restart compare source, rules and revision. Resume the last unfinished node, reuse finished outputs once, invalidate changed inputs and downstream results. A pending upload with no reliable receipt stays unknown. Never blindly upload twice.
+
+## Overnight contract
+
+Run a fixed revision on an available, authorized low-load worker. One render at a time, one encoder thread, finite model budget, bounded disk and per-step timeouts. No paid overages. Use genuinely different jobs across times, formats and sessions for at least six uninterrupted hours. Preflight capacity and a short run. Log wait periods honestly. Do not count an abandoned job, idle timer or loop over an unchanged file as useful work. If a service fails, log and isolate affected jobs. Continue independent work within budget. Keep the crash test separate.
+
+Morning report: UTC start/end and elapsed time, revision, scheduled/completed/failed/held jobs, source classes, accepted/rejected experiments, before/after playback links when cleared, proof of saved work, Sonar status and one next action. Separate automated fallback, candidate patch, reviewed change and published content. Never describe a local result as deployed.
