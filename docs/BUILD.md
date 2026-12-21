@@ -8,3 +8,5 @@ Dec 20, 2026 Pacific. Tirion CLI 0.5.0.983 through Claude Sonnet 5.5 on the Clau
 * Evidence from comparable experiments should name versions and settings. No prediction about every FFmpeg build or every container is implied.
 
 Add a new entry per implementation PR with commit, Tirion scope, fresh observations and pending checks. Never paste a token, private account identifier or raw trace.
+
+Local verification used Node v24.19.0 and FFmpeg 9.0.2. A clean npm ci installed the pinned dependency and a direct import resolved Omega workflow exports. No workflow was exercised by that import.

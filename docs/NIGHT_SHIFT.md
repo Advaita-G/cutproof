@@ -10,8 +10,8 @@
 - [ ] Fresh project code, agents and SonarQube project within Dec 17 00:01 through Dec 23 23:59 IST. Use licensed inputs and disclose dependencies. No fabricated logs, staged demos or recycled entries.
 - [ ] Public GitHub repo, license, setup and actual commands in README. List every AI tool and what it did. Check from a clean clone.
 - [ ] Tirion is the primary builder from first implementation through repairs. At least two real agents execute through Omega. Verify non-scripted decision handoffs.
-- [ ] SonarQube Cloud link visible to judges. Event quality gate passes on the final main commit with real code. Never weaken the gate.
-- [ ] One continuous autonomous run of at least six hours. Publish a reviewed timestamped record in the public repo under evidence/runs/. Keep raw workspaces private. Preserve failures and disclose redactions.
+- [ ] SonarQube Cloud project created within the event window and link visible to judges. Event quality gate passes on the final main commit with real code. Never weaken the gate.
+- [ ] One continuous autonomous run of at least six hours. Publish a reviewed timestamped record in the public repo as evidence/runs/shift-<id>.jsonl. Keep raw workspaces private. Preserve failures and disclose redactions.
 - [ ] Separate real pull-the-plug proof. Demonstrate stop during work and resume without repeating finished steps. Provide the command for judges.
 - [ ] Accessible demo video at most 180 seconds. Open submitted links signed out. Complete Tirion and Omega feedback including limitations. Submit repo, Sonar link, log, demo and feedback via event page. Save confirmation privately.
 
@@ -49,3 +49,9 @@ Follow the [organizer's guidance](https://www.wemakedevs.org/blogs/how-to-build-
 | 40 to 105 | Kill the working process, restart, show same job ID, next step and unchanged completed counters |
 | 105 to 140 | Show withheld bad input, independent result, candidate decision and main gate |
 | 140 to 165 | UTC endpoints, morning report, failures and replay instructions |
+
+## Final evidence audit
+
+Follow the event Code of Conduct. Operate on a real repository you are authorized to test, such as this team's own sample clipping service. Never change the assigned gate. All numeric performance thresholds, operational limits and the 26-job schedule in this spec are team choices. During the six-hour window even answering an agent counts as intervening. Keep building sessions, qualifying run and crash drill separate.
+
+Before submission inspect the actual signed-out repository. Verify the published JSONL is tracked at the path linked in README, count the real UTC interval, check failures against the original journal and verify the final gate again after adding evidence. Ensure tool footage includes a genuine correction. If a failure never occurred, do not manufacture one.

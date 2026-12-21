@@ -2,7 +2,7 @@
 .env*
 !.env.example
 node_modules/
-runs/
+/runs/
 coverage/
 .scannerwork/
 .DS_Store
@@ -13,3 +13,10 @@ coverage/
 *.mkv
 *.webm
 *.log
+/media/
+/private/
+*.wav
+*.mp3
+*.m4a
+*.srt
+*.vtt
