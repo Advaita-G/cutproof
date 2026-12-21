@@ -4,6 +4,12 @@
 
 These are proposed checks for the implementation team. No test result is claimed here.
 
+## Discover a stream without a supplied URL
+
+Start with no creator list, URL, clip or timestamps. Give the scanner two public listing snapshots an hour apart. At similar age, audience size and engagement, an unfamiliar creator gaining 8,000 views must outrank a familiar one gaining 500. Show the figures behind the choice. Track a rising live stream until its replay appears. Repeat with unclear reuse rights on the top result: preserve its ranking, skip acquisition and choose the next usable replay automatically.
+
+Download the selected full replay with yt-dlp. Include a duplicate listing and restart after success to verify no second download or duplicate job. Verify playable audio and video and pass one private five-field record to the finder. A failed or partial download must not reach it. With no usable replays, record the reason and resume discovery on schedule.
+
 ## 1. Find a highlight without being told where it is
 
 Start from an untrimmed, rights-cleared recording. Supply only id, source, credit, rights and session as in the product spec. Keep answer timestamps in the evaluator's private data. Reject duplicate IDs, unknown consent, absolute or escaping paths, remote file protocols, unsupported or unreadable inputs and media without a valid duration. Keep inputs private. A manifest field alone cannot grant permission.
@@ -43,8 +49,12 @@ Record UTC time, run and case ID, source digest, stage, agent, decision, elapsed
 
 ## 5. Prove delivery without duplicate posts
 
-A creator explicitly approves the exact cut, channel, visibility, title, credits and rights. Check revocation before sending. Keep the publisher isolated from the repair agent. Publish only to a permitted destination with current authorization and platform controls. When a platform requires per-post interaction, keep clips queued until that step is complete. The overnight workflow must continue on independent jobs.
+Connect two channels with different audiences, schedules and standing permissions. Without a human choosing a short, confirming a post or uploading a file, verify the AI selects, packages, schedules and publishes an eligible short to each through a real adapter. Check the exact cut hash, channel, visibility, title, credits, rights and frequency limits against current authorization before sending. Repeat with one channel revoked or requiring platform interaction. Hold its post and continue on the other channel. Keep the publisher isolated from the repair agent.
 
 Save the intended operation before contacting the platform. On confirmed delivery, persist the remote ID and verify visibility. Simulate a lost response after acceptance. On restart reconcile the remote receipt. If the result is uncertain, hold it for human review. Never blindly retry. Recheck approval after an edit or destination change.
 
-The morning report separates verified posts, private previews, withheld clips and unknown deliveries. It includes the original and candidate cuts, rejected hypotheses, measured counts on unseen footage, the exact quality gate status and one action a developer should take next.
+## 6. Prove audience feedback changes later posts
+
+* Replay the [10,000 vs 30,000 views example](PROJECT.md#how-each-channel-learns) with matched observation windows. Require a timecoded difference in the openings, the retention evidence, a hypothesis and a specific next edit. Repeat with unequal exposure and similar retention, then missing analytics. Neither control should produce a confident editing rule.
+* Trace a test from its hypothesis to scheduled posts, actual rendered openings, remote IDs and measured results. Freeze the sample size, metric, window and decision thresholds before publishing. Show that a win changes the next eligible post on that channel only, a loss restores the baseline and insufficient evidence leaves the default unchanged. Verify the decision survives restart. Simulated analytics can test the logic but cannot prove an audience gain.
+* Verify the morning report separates verified posts, private previews, withheld clips and unknown deliveries. Include each channel’s evidence and next action alongside the original and candidate cuts, rejected hypotheses, measured counts on unseen footage, exact quality gate status and one action a developer should take next.
