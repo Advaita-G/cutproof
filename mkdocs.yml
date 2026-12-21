@@ -1,0 +1,7 @@
+site_name: CutProof
+dev_addr: 127.0.0.1:3000
+nav:
+  - Build plan: index.md
+  - Workflow and agents: PROJECT.md
+  - Acceptance tests: TECHNICAL.md
+  - Night Shift: NIGHT_SHIFT.md
