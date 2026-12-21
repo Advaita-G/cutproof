@@ -1,0 +1,15 @@
+.local/
+.env*
+!.env.example
+node_modules/
+runs/
+coverage/
+.scannerwork/
+.DS_Store
+.omega/
+.tirion/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.log
