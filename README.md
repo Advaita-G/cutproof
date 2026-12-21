@@ -1,28 +1,29 @@
 # CutProof
 
-**The video exported. Did it keep the highlight?**
+**Give it the streams before you go to sleep. Wake up to finished shorts and a better clipper.**
 
-A creator marks a reaction at second eight. The requested clip starts at seven, but playback starts at ten. CutProof is a Night Shift project for engineers who maintain clipping software. The product goal is an overnight test and repair workflow that shows exactly what survived a cut.
+CutProof is a proposed overnight clipping system for gaming creators. It watches authorized streams, finds highlights without anyone supplying timestamps, and edits original vertical videos. It can bring together several creators’ reactions to the same moment. Credited, approved clips go to the creator’s channel. Everything else waits for review.
 
-[Product specification](docs/PROJECT.md) · [Rules and 100-point scorecard](docs/NIGHT_SHIFT.md) · [Teammate instructions](AGENTS.md) · [Build plan](docs/superpowers/plans/2026-12-20-night-shift.md) · [Five spec reviews](docs/REVIEWS.md)
+**Specification only.** Smarin’s team takes over implementation from here. This repository does not claim a working product, a qualifying run or a submission.
 
-## Try the media probe
+## What the first demo should show
 
-Use Node.js 22.18 or later, npm, Git and FFmpeg with libx264 on PATH. No account or video download needed. The test generates tiny local video files and removes its temporary directory.
+Three streamers are playing independently. Two attempt the same stunt. One confidently predicts a perfect landing, crashes and goes silent. The other somehow lands it. A third streamer is shouting about something else.
 
-```sh
-git clone https://github.com/Advaita-G/cutproof.git
-cd cutproof
-npm ci
-npm test
-```
+CutProof finds the two matching attempts, ignores the louder distraction and cuts a short that lets the viewer hear the prediction before seeing the landing. It labels each playthrough, times the captions to the dialogue and credits both creators. The viewer can open the original moments to check the edit.
 
-Check the aligned fast copy, the lost event, extra footage from timestamp reset, the accurate lossless control, invalid ranges and missing encoder handling. The result depends on codec, container and seek settings. See [FFmpeg seeking](https://ffmpeg.org/ffmpeg.html#Main-options). Synthetic frame identity does not measure audience engagement, audio quality or subjective editing.
+## Why it fits Night Shift
 
-## Evidence boundary
+A clipping engine can capture a laugh while missing the joke. Developers normally have to find that failure, change the algorithm and replay other streams to see what the change broke.
 
-The current code is a feasibility probe. Tirion wrote the Node manifest, media inspection code and tests through a Claude plan. Codex coordinated research, specification, review and independent checks. Omega is pinned for the next milestone. No autonomous agent run, AI repair, publishing integration, cloud quality gate, qualifying log or submission is claimed. See [build evidence](docs/BUILD.md).
+**That recurring engineering work is the night shift.** While the creator sleeps, Omega agents investigate bad cuts. Tirion changes the selection or editing logic in isolation. An independent evaluator compares both versions on unseen recordings. SonarQube checks the change. A failed experiment stays out of production.
 
-The full design pairs an authorized multi-stream clipping workflow with agents that investigate and repair its exporter. The first implementation target is the engineering workflow. Record the video of Tirion building before work finishes. Do not commit private sessions, credentials, raw footage or unreviewed run logs.
+In the morning the creator gets playable shorts and delivery receipts. The developer gets a before-and-after comparison, the proposed change and evidence for keeping or rejecting it.
 
-[MIT](LICENSE) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
+## Handoff
+
+1. [Product spec and all 12 agents](docs/PROJECT.md) covers discovery, Claude-led creative production, publishing and overnight improvement.
+2. [Technical acceptance tests](docs/TECHNICAL.md) define what must work, including a quiet reaction, a false match and a crash mid-job.
+3. [Night Shift requirements and all 100 points](docs/NIGHT_SHIFT.md) explains how to use Tirion, Omega and SonarQube and what the judges can verify.
+
+[MIT license](LICENSE) · [Official event](https://www.wemakedevs.org/hackathons/nightshift)
